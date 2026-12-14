@@ -178,10 +178,10 @@ index 000000000..7890fe758
 +}
 diff --git a/custom-tests/SmoothZoomPanTest.java b/custom-tests/SmoothZoomPanTest.java
 new file mode 100644
-index 000000000..ef4bf544c
+index 000000000..93d2fcc91
 --- /dev/null
 +++ b/custom-tests/SmoothZoomPanTest.java
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,84 @@
 +package app.morphe.extension.youtube.patches;
 +
 +public final class SmoothZoomPanTest {
@@ -191,6 +191,10 @@ index 000000000..ef4bf544c
 +        if (!Float.isFinite(actual) || Math.abs(actual - expected) > .01f) {
 +            throw new AssertionError(label + ": " + actual + " expected " + expected);
 +        }
++    }
++    private static void expectTrue(boolean value, String label) {
++        checks++;
++        if (!value) throw new AssertionError(label);
 +    }
 +    public static void main(String[] args) {
 +        SmoothZoomPan pan = new SmoothZoomPan();
@@ -228,15 +232,46 @@ index 000000000..ef4bf544c
 +        pan.reset();
 +        expect(pan.x(), 0, "New video resets horizontal offset");
 +        expect(pan.y(), 0, "New video resets vertical offset");
++        // Swipe down to exit fullscreen while zoomed.
++        pan.reset();
++        expectTrue(pan.topAtEdge(), "Fitted video counts as top at edge");
++        pan.constrain(500, 250, 1100, 550, 0, 0, 1000, 500);
++        expectTrue(!pan.topAtEdge(), "Centred 1.1x zoom: top of picture is above the screen");
++        pan.drag(0, 10);
++        pan.constrain(500, 250, 1100, 550, 0, 0, 1000, 500);
++        expectTrue(!pan.topAtEdge(), "Part way down is not at the edge");
++        pan.drag(0, 1000);
++        pan.constrain(500, 250, 1100, 550, 0, 0, 1000, 500);
++        expectTrue(pan.topAtEdge(), "Dragged fully down: top of picture at screen edge");
++        pan.drag(0, -0.3f);
++        pan.constrain(500, 250, 1100, 550, 0, 0, 1000, 500);
++        expectTrue(pan.topAtEdge(), "Sub-pixel rounding still counts as the edge");
++        pan.drag(0, -40);
++        pan.constrain(500, 250, 1100, 550, 0, 0, 1000, 500);
++        expectTrue(!pan.topAtEdge(), "Moving back up leaves the edge");
++        pan.reset();
++        pan.constrain(1200, 540, 2112, 1188, 100, 0, 2400, 1080);
++        pan.drag(0, 1000);
++        pan.constrain(1200, 540, 2112, 1188, 100, 0, 2400, 1080);
++        expectTrue(pan.topAtEdge(), "Edge is measured against the viewport top");
++        pan.reset();
++        pan.constrain(1200, 540, 2600, 1000, 0, 0, 2400, 1080);
++        expectTrue(pan.topAtEdge(), "Only horizontally cropped: whole height visible, so down exits");
++        expectTrue(SmoothZoomPan.isExitSwipe(true, 0, 30), "Straight down from the edge exits");
++        expectTrue(SmoothZoomPan.isExitSwipe(true, -20, 30), "Mostly down from the edge exits");
++        expectTrue(!SmoothZoomPan.isExitSwipe(true, 40, 30), "Mostly sideways from the edge pans");
++        expectTrue(!SmoothZoomPan.isExitSwipe(true, 0, -30), "Up from the edge pans");
++        expectTrue(!SmoothZoomPan.isExitSwipe(false, 0, 30), "Down when not at the edge pans");
++        expectTrue(!SmoothZoomPan.isExitSwipe(true, 0, Float.NaN), "Invalid coordinates never exit");
 +        System.out.println("PASS: " + checks + " crop/pan checks");
 +    }
 +}
 diff --git a/custom-tests/SmoothZoomScaleTest.java b/custom-tests/SmoothZoomScaleTest.java
 new file mode 100644
-index 000000000..abf6e82f1
+index 000000000..1e0d28e8c
 --- /dev/null
 +++ b/custom-tests/SmoothZoomScaleTest.java
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,37 @@
 +package app.morphe.extension.youtube.patches;
 +
 +public final class SmoothZoomScaleTest {
@@ -247,23 +282,29 @@ index 000000000..abf6e82f1
 +            throw new AssertionError(name + ": " + actual + " expected " + expected);
 +        }
 +    }
++    /** Finger-distance ratio that produces the given zoom step at half sensitivity. */
++    private static float pinch(double zoomStep) { return (float) (zoomStep * zoomStep); }
 +    public static void main(String[] args) {
 +        SmoothZoomScale zoom = new SmoothZoomScale();
 +        expect(zoom.get(), 1f, "Starts fitted");
-+        expect(zoom.update(1.1f), 1.1f, "First outward pinch is 1.1, not screen fill");
-+        expect(zoom.update(1.2f / 1.1f), 1.2f, "Continues to 1.2");
++        expect(zoom.update(2f), (float) Math.sqrt(2), "Doubling finger distance zooms 1.41x, half as sensitive");
++        zoom.reset();
++        expect(zoom.update(1.21f), 1.1f, "1.21x pinch gives 1.1x zoom, not 1.21x");
++        expect(zoom.update(pinch(1.2 / 1.1)), 1.2f, "Continues to 1.2");
 +        expect(zoom.update(1f), 1.2f, "Neutral event and gesture release preserve factor");
-+        expect(zoom.update(1.1f / 1.2f), 1.1f, "Reverse pinch returns smoothly to 1.1");
-+        expect(zoom.update(0.1f), 1f, "Cannot zoom below fit");
++        expect(zoom.update(pinch(1.1 / 1.2)), 1.1f, "Reverse pinch returns smoothly to 1.1");
++        expect(zoom.update(0.01f), 1f, "Cannot zoom below fit");
 +        expect(zoom.update(Float.NaN), 1f, "Ignore NaN");
 +        expect(zoom.update(Float.POSITIVE_INFINITY), 1f, "Ignore infinite factor");
 +        expect(zoom.update(0f), 1f, "Ignore zero factor");
 +        expect(zoom.update(-1f), 1f, "Ignore negative factor");
-+        expect(zoom.update(100f), 8f, "Upper safety limit");
-+        expect(zoom.update(0.5f), 4f, "Can immediately zoom back from maximum");
++        expect(zoom.update(10000f), 8f, "Upper safety limit");
++        expect(zoom.update(0.25f), 4f, "Can immediately zoom back from maximum");
 +        zoom.reset();
 +        expect(zoom.get(), 1f, "New video/fullscreen exit resets zoom");
-+        for (int i = 0; i < 10; i++) zoom.update((float) Math.pow(1.1, 0.1));
++        expect(zoom.update(8f), (float) Math.sqrt(8), "A pinch that reached 8x before now reaches about 2.83x");
++        zoom.reset();
++        for (int i = 0; i < 10; i++) zoom.update((float) Math.pow(1.21, 0.1));
 +        expect(zoom.get(), 1.1f, "Small movement events accumulate without a fill threshold");
 +        System.out.println("PASS: " + checks + " smooth zoom checks");
 +    }
@@ -761,20 +802,30 @@ index 000000000..00e87e4ea
 +}
 diff --git a/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPan.java b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPan.java
 new file mode 100644
-index 000000000..f59396dfe
+index 000000000..db7035f36
 --- /dev/null
 +++ b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPan.java
-@@ -0,0 +1,26 @@
+@@ -0,0 +1,49 @@
 +package app.morphe.extension.youtube.patches;
 +
 +/** Screen-pixel offsets, constrained by the cropped video content, not its black bars. */
 +final class SmoothZoomPan {
++    /** Half a pixel of slack: float layout positions rarely land exactly on the limit. */
++    private static final float EDGE_TOLERANCE = 0.5f;
++
 +    private float x, y;
-+    private boolean cropped;
++    private boolean cropped, topAtEdge = true;
 +    float x() { return x; }
 +    float y() { return y; }
 +    boolean cropped() { return cropped; }
-+    void reset() { x = y = 0; cropped = false; }
++
++    /**
++     * True if the top of the picture is at (or below) the top of the screen, so the
++     * video cannot be dragged further down. Also true when it is not taller than the screen.
++     */
++    boolean topAtEdge() { return topAtEdge; }
++
++    void reset() { x = y = 0; cropped = false; topAtEdge = true; }
 +    void drag(float dx, float dy) {
 +        if (Float.isFinite(dx) && Float.isFinite(dy)) { x += dx; y += dy; }
 +    }
@@ -783,6 +834,8 @@ index 000000000..f59396dfe
 +        cropped = contentW > width || contentH > height;
 +        x = constrainAxis(x, centerX, contentW, left, width);
 +        y = constrainAxis(y, centerY, contentH, top, height);
++        topAtEdge = contentH <= height || height <= 0
++                || y >= top - (centerY - contentH / 2f) - EDGE_TOLERANCE;
 +    }
 +    private static float constrainAxis(float value, float center, float content, float start, float viewport) {
 +        if (content <= viewport || viewport <= 0) return 0;
@@ -790,13 +843,24 @@ index 000000000..f59396dfe
 +        float max = start - (center - content / 2f);
 +        return Math.max(min, Math.min(max, value));
 +    }
++
++    /**
++     * Whether a one-finger drag that has just passed touch slop is a swipe down to exit
++     * fullscreen instead of a pan. Only when the picture already had its top at the screen
++     * edge when the finger went down, and the drag is mostly downward. A pan that reaches
++     * the edge part way through never turns into an exit.
++     */
++    static boolean isExitSwipe(boolean topAtEdgeOnDown, float dx, float dy) {
++        return topAtEdgeOnDown && Float.isFinite(dx) && Float.isFinite(dy)
++                && dy > 0 && dy > Math.abs(dx);
++    }
 +}
 diff --git a/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPatch.java b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPatch.java
 new file mode 100644
-index 000000000..7fa2dd027
+index 000000000..d105e924a
 --- /dev/null
 +++ b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPatch.java
-@@ -0,0 +1,333 @@
+@@ -0,0 +1,341 @@
 +package app.morphe.extension.youtube.patches;
 +
 +import android.graphics.Rect;
@@ -839,7 +903,7 @@ index 000000000..7fa2dd027
 +    private static float originalX, originalY, originalPivotX, originalPivotY;
 +    private static float originalTranslationX, originalTranslationY;
 +    private static String videoId;
-+    private static boolean panCandidate, panning;
++    private static boolean panCandidate, panning, topAtEdgeOnDown;
 +    private static float downX, downY, lastX, lastY;
 +    private static int panPointer;
 +    private static final Handler hudHandler = new Handler(Looper.getMainLooper());
@@ -917,6 +981,8 @@ index 000000000..7fa2dd027
 +                    && visible.contains((int) downX, (int) downY)
 +                    && downY < activity.getWindow().getDecorView().getHeight() - margin;
 +            panning = false;
++            // Decided once per touch, so a pan that reaches the top edge never exits.
++            topAtEdgeOnDown = pan.topAtEdge();
 +        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
 +            if (panning) {
 +                // A pan cancelled the view's original stream. Re-seed it before handing
@@ -935,6 +1001,7 @@ index 000000000..7fa2dd027
 +                downY = lastY = rawY(event, remaining);
 +                panCandidate = pan.cropped();
 +                panning = false;
++                topAtEdgeOnDown = false; // Leftover finger of a pinch is never an exit swipe.
 +            }
 +        } else if (action == MotionEvent.ACTION_MOVE && event.getPointerCount() == 1 && panCandidate) {
 +            int index = event.findPointerIndex(panPointer);
@@ -942,6 +1009,11 @@ index 000000000..7fa2dd027
 +            float x = rawX(event, index), y = rawY(event, index);
 +            int slop = ViewConfiguration.get(activity).getScaledTouchSlop();
 +            if (!panning && Math.hypot(x - downX, y - downY) > slop) {
++                if (SmoothZoomPan.isExitSwipe(topAtEdgeOnDown, x - downX, y - downY)) {
++                    // YouTube already has every event of this touch: its own swipe down exits fullscreen.
++                    panCandidate = false;
++                    return false;
++                }
 +                MotionEvent cancel = MotionEvent.obtain(event);
 +                cancel.setAction(MotionEvent.ACTION_CANCEL);
 +                activity.getWindow().superDispatchTouchEvent(cancel);
@@ -1132,21 +1204,28 @@ index 000000000..7fa2dd027
 +}
 diff --git a/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomScale.java b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomScale.java
 new file mode 100644
-index 000000000..94d9b9a59
+index 000000000..928c3c4d8
 --- /dev/null
 +++ b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomScale.java
-@@ -0,0 +1,17 @@
+@@ -0,0 +1,24 @@
 +package app.morphe.extension.youtube.patches;
 +
 +/** Continuous zoom relative to fit, independent of the display/video aspect ratios. */
 +final class SmoothZoomScale {
++    /**
++     * Fraction of the pinch applied, in log space: 0.5 halves sensitivity, so a pinch
++     * that spreads the fingers to twice their distance zooms by about 1.41x, not 2x.
++     */
++    static final double SENSITIVITY = 0.5;
++
 +    private float scale = 1f;
 +
 +    float get() { return scale; }
 +
 +    float update(float factor) {
 +        if (Float.isFinite(factor) && factor > 0f) {
-+            scale = Math.max(1f, Math.min(8f, scale * factor));
++            float damped = (float) Math.pow(factor, SENSITIVITY);
++            scale = Math.max(1f, Math.min(8f, scale * damped));
 +        }
 +        return scale;
 +    }
@@ -1181,7 +1260,7 @@ index 4a320ebb7..1f50e4041 100644
      public static final StringSetting FEED_MENU_BUTTON_DESCRIPTION = new StringSetting("morphe_feed_menu_button_description", "", false, false);
      public static final BooleanSetting PLAYLIST_WIDE_DRAG_HANDLES = new BooleanSetting("morphe_playlist_wide_drag_handles", TRUE);
 diff --git a/gradle.properties b/gradle.properties
-index e665ceb7b..1854977b8 100644
+index e665ceb7b..40e037c07 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -5,4 +5,4 @@ android.useAndroidX = true
@@ -1189,7 +1268,7 @@ index e665ceb7b..1854977b8 100644
  # Extensions are Java only. Prevents adding the Kotlin stdlib.
  kotlin.stdlib.default.dependency = false
 -version = 2.5.0
-+version = 2.5.2
++version = 2.5.3
 diff --git a/patches/build.gradle.kts b/patches/build.gradle.kts
 index ae3456ab0..56e0df15a 100644
 --- a/patches/build.gradle.kts
@@ -1463,7 +1542,7 @@ index 000000000..d29b6590b
 +    return native to wrapper
 +}
 diff --git a/patches/src/main/resources/addresources/values/youtube/strings.xml b/patches/src/main/resources/addresources/values/youtube/strings.xml
-index fbdd8b438..6e7ed6677 100644
+index fbdd8b438..107a331b3 100644
 --- a/patches/src/main/resources/addresources/values/youtube/strings.xml
 +++ b/patches/src/main/resources/addresources/values/youtube/strings.xml
 @@ -2405,4 +2405,12 @@ Tap here to open OpenRouter.ai"</string>
@@ -1475,7 +1554,7 @@ index fbdd8b438..6e7ed6677 100644
 +    <string name="morphe_pause_on_minimise_title">Pause when minimised</string>
 +    <string name="morphe_pause_on_minimise_summary">Pause regular videos on entering the mini-player, picture-in-picture, or the background. Resume playback manually.</string>
 +    <string name="morphe_smooth_pinch_zoom_title">Smooth pinch zoom</string>
-+    <string name="morphe_smooth_pinch_zoom_summary">Zoom continuously from 1x to 8x without snapping to fill. Overrides fullscreen stretch and fill while enabled. Disable YouTube zoom to fill for a fitted starting image. Restart the video after changing this setting.</string>
++    <string name="morphe_smooth_pinch_zoom_summary">Zoom continuously from 1x to 8x at half the usual pinch sensitivity, without snapping to fill. While zoomed, swipe down from a position where the top of the video is at the screen edge to exit fullscreen. Overrides fullscreen stretch and fill while enabled. Disable YouTube zoom to fill for a fitted starting image. Restart the video after changing this setting.</string>
 +    <string name="morphe_resume_after_scroll_title">Resume when scrolling stops</string>
 +    <string name="morphe_resume_after_scroll_summary">Resume videos paused by scrolling after 0.8 seconds without scrolling. Does not resume videos paused by minimising or manual controls. Off by default.</string>
  </resources>
