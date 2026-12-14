@@ -17,11 +17,11 @@ jobs:
         run: |
           git init upstream
           git -C upstream remote add origin https://github.com/MorpheApp/morphe-patches.git
-          git -C upstream fetch --depth 1 origin 6cb8e6b6ee425eda8a854e026507286359f38a32
+          git -C upstream fetch --depth 1 origin 26846266c8c5f747507cddb92fc3965bb02e4d0c
           git -C upstream checkout --detach FETCH_HEAD
           git -C upstream apply --check ../scrollpause.patch
           git -C upstream apply ../scrollpause.patch
-      - name: Test pause and smooth zoom
+      - name: Test pause, smooth zoom and pan policies
         working-directory: upstream
         run: |
           mkdir -p custom-tests/classes
