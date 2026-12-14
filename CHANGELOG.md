@@ -1,3 +1,12 @@
+# 2.5.1 (unreleased)
+
+Rebases the custom patches on the official Morphe Patches **2.5.0** base and targets **YouTube 21.35.448**, the newest stable version that base supports. Adds a third selectable patch:
+
+- **Long press opens video menu**: touching and holding a feed video's thumbnail or the text below it opens that video's ⋮ menu. It is on by default under **Settings → Morphe → Feed → Video menu**. It reuses upstream's feed card touch handling, so moving, scrolling, or a second finger cancels it.
+
+**Pause on scroll or minimise** and **Smooth pinch zoom** are unchanged. Build: https://github.com/PulseRH/youtube-scrollpause-20261020/actions/runs/49198775547 (3 selectable patches, 68 hidden dependencies, 73 policy checks; no real-device or real-APK verification).
+
+
 # [2.0.1](https://github.com/PulseRH/youtube-scrollpause-20261020/releases/tag/v2.0.1-scrollpause.1) (2026-10-31)
 
 Updates both custom patches for **YouTube 21.30.216**, using the official Morphe Patches **2.0.0** base and its updated YouTube hooks. Custom player event observers now use the current Consumer callbacks.
