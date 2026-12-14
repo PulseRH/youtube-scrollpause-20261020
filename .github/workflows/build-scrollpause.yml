@@ -1,6 +1,10 @@
 name: Build ScrollPause
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - scrollpause.patch
+      - .github/workflows/build-scrollpause.yml
 permissions:
   contents: read
   packages: read
