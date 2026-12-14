@@ -1,4 +1,4 @@
-# 2.5.1 (unreleased)
+# [2.5.1](https://github.com/PulseRH/youtube-scrollpause-20261020/releases/tag/v2.5.1-scrollpause.1) (2026-12-14)
 
 Rebases the custom patches on the official Morphe Patches **2.5.0** base and targets **YouTube 21.35.448**, the newest stable version that base supports. Adds a third selectable patch:
 
