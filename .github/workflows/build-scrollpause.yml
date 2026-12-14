@@ -45,6 +45,8 @@ jobs:
           java -cp custom-tests/classes app.morphe.extension.youtube.patches.ScrollResumePolicyTest
           javac -d custom-tests/classes extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPan.java custom-tests/SmoothZoomPanTest.java
           java -cp custom-tests/classes app.morphe.extension.youtube.patches.SmoothZoomPanTest
+          javac -d custom-tests/classes extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomLifecycle.java custom-tests/SmoothZoomLifecycleTest.java
+          java -cp custom-tests/classes app.morphe.extension.youtube.patches.SmoothZoomLifecycleTest
       - name: Build importable patch bundle
         working-directory: upstream
         env:

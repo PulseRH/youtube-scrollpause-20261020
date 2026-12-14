@@ -176,6 +176,33 @@ index 000000000..7890fe758
 +        System.out.println("PASS: " + checks + " scroll resume checks");
 +    }
 +}
+diff --git a/custom-tests/SmoothZoomLifecycleTest.java b/custom-tests/SmoothZoomLifecycleTest.java
+new file mode 100644
+index 000000000..13800ccde
+--- /dev/null
++++ b/custom-tests/SmoothZoomLifecycleTest.java
+@@ -0,0 +1,21 @@
++package app.morphe.extension.youtube.patches;
++
++public final class SmoothZoomLifecycleTest {
++    private static int checks;
++    private static void expect(SmoothZoomLifecycle actual, SmoothZoomLifecycle expected, String label) {
++        checks++;
++        if (actual != expected) throw new AssertionError(label + ": " + actual + " expected " + expected);
++    }
++    public static void main(String[] args) {
++        expect(SmoothZoomLifecycle.of(true, true, true, false), SmoothZoomLifecycle.APPLY, "Fullscreen applies zoom");
++        expect(SmoothZoomLifecycle.of(true, true, false, true), SmoothZoomLifecycle.SUSPEND,
++                "Partial swipe down keeps zoom and framing");
++        expect(SmoothZoomLifecycle.of(true, true, false, false), SmoothZoomLifecycle.RESET,
++                "Completed exit to the normal player resets");
++        expect(SmoothZoomLifecycle.of(false, true, true, false), SmoothZoomLifecycle.RESET, "Setting off resets");
++        expect(SmoothZoomLifecycle.of(false, true, false, true), SmoothZoomLifecycle.RESET, "Setting off resets while sliding");
++        expect(SmoothZoomLifecycle.of(true, false, true, false), SmoothZoomLifecycle.RESET, "Detached player resets");
++        expect(SmoothZoomLifecycle.of(true, false, false, true), SmoothZoomLifecycle.RESET, "Detached while sliding resets");
++        System.out.println("PASS: " + checks + " zoom lifecycle checks");
++    }
++}
 diff --git a/custom-tests/SmoothZoomPanTest.java b/custom-tests/SmoothZoomPanTest.java
 new file mode 100644
 index 000000000..93d2fcc91
@@ -800,6 +827,33 @@ index 000000000..00e87e4ea
 +        return true;
 +    }
 +}
+diff --git a/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomLifecycle.java b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomLifecycle.java
+new file mode 100644
+index 000000000..f63824cd5
+--- /dev/null
++++ b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomLifecycle.java
+@@ -0,0 +1,21 @@
++package app.morphe.extension.youtube.patches;
++
++/**
++ * What smooth zoom does in each player state. A swipe down from fullscreen first slides the
++ * player, and the user can let go to cancel it, so sliding keeps the zoom and framing but
++ * hands the view back to YouTube's animation until fullscreen returns.
++ */
++enum SmoothZoomLifecycle {
++    /** In fullscreen: own the transform and apply zoom/pan. */
++    APPLY,
++    /** Sliding out of (or back into) fullscreen: restore the view, keep zoom and pan values. */
++    SUSPEND,
++    /** Left fullscreen, or zoom is off: forget zoom and pan. */
++    RESET;
++
++    static SmoothZoomLifecycle of(boolean enabled, boolean attached, boolean fullscreen, boolean slidingFromFullscreen) {
++        if (!enabled || !attached) return RESET;
++        if (fullscreen) return APPLY;
++        return slidingFromFullscreen ? SUSPEND : RESET;
++    }
++}
 diff --git a/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPan.java b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPan.java
 new file mode 100644
 index 000000000..db7035f36
@@ -857,10 +911,10 @@ index 000000000..db7035f36
 +}
 diff --git a/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPatch.java b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPatch.java
 new file mode 100644
-index 000000000..d105e924a
+index 000000000..ef8d80702
 --- /dev/null
 +++ b/extensions/youtube/src/main/java/app/morphe/extension/youtube/patches/SmoothZoomPatch.java
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,372 @@
 +package app.morphe.extension.youtube.patches;
 +
 +import android.graphics.Rect;
@@ -923,13 +977,31 @@ index 000000000..d105e924a
 +                && !ShortsPlayerState.isOpen();
 +    }
 +
++    /** Swipe-down exit in progress, which is cancelled if the finger lifts early. */
++    private static boolean slidingFromFullscreen() {
++        PlayerType type = PlayerType.getCurrent();
++        return (type == PlayerType.WATCH_WHILE_SLIDING_MAXIMIZED_FULLSCREEN
++                || type == PlayerType.WATCH_WHILE_SLIDING_FULLSCREEN_DISMISSED)
++                && !ShortsPlayerState.isOpen();
++    }
++
++    private static SmoothZoomLifecycle lifecycle(View player) {
++        return SmoothZoomLifecycle.of(isEnabled(), player != null && player.isAttachedToWindow(),
++                fullscreen(), slidingFromFullscreen());
++    }
++
 +    /** Injection point, also used when handing off from fullscreen stretch/fill. */
 +    public static void onPlayerViewLayout(View view) {
 +        if (!initialized) {
 +            initialized = true;
 +            PlayerType.getOnChange().addObserver(type -> {
 +                Utils.runOnMainThreadNowOrLater(() -> {
-+                    if (!fullscreen()) reset();
++                    switch (lifecycle(playerRef.get())) {
++                        case RESET -> reset();
++                        case SUSPEND -> suspend();
++                        // Back in fullscreen after a cancelled swipe: re-apply the kept zoom.
++                        case APPLY -> { if (zoom.get() > 1f) apply(); }
++                    }
 +                });
 +                });
 +        }
@@ -1090,9 +1162,10 @@ index 000000000..d105e924a
 +
 +    private static void apply() {
 +        View player = playerRef.get();
-+        if (!isEnabled() || !fullscreen() || player == null || !player.isAttachedToWindow()) {
-+            reset();
-+            return;
++        switch (lifecycle(player)) {
++            case RESET -> { reset(); return; }
++            case SUSPEND -> { suspend(); return; }
++            case APPLY -> { }
 +        }
 +        if (zoom.get() == 1f) {
 +            restore();
@@ -1146,7 +1219,20 @@ index 000000000..d105e924a
 +        restore();
 +    }
 +
++    /** Hands the view back to YouTube without forgetting zoom or framing. */
++    private static void suspend() {
++        gesture = false;
++        panCandidate = panning = false;
++        hideHud();
++        restoreView();
++    }
++
 +    private static void restore() {
++        restoreView();
++        pan.reset();
++    }
++
++    private static void restoreView() {
 +        View host = preDrawHost.get();
 +        if (preDraw != null && host != null && host.getViewTreeObserver().isAlive()) {
 +            host.getViewTreeObserver().removeOnPreDrawListener(preDraw);
@@ -1162,7 +1248,6 @@ index 000000000..d105e924a
 +            player.setTranslationX(originalTranslationX);
 +            player.setTranslationY(originalTranslationY);
 +        }
-+        pan.reset();
 +        ownsTransform = false;
 +        for (ClipState state : clips) state.restore();
 +        clips.clear();
@@ -1260,7 +1345,7 @@ index 4a320ebb7..1f50e4041 100644
      public static final StringSetting FEED_MENU_BUTTON_DESCRIPTION = new StringSetting("morphe_feed_menu_button_description", "", false, false);
      public static final BooleanSetting PLAYLIST_WIDE_DRAG_HANDLES = new BooleanSetting("morphe_playlist_wide_drag_handles", TRUE);
 diff --git a/gradle.properties b/gradle.properties
-index e665ceb7b..40e037c07 100644
+index e665ceb7b..0c3a1df99 100644
 --- a/gradle.properties
 +++ b/gradle.properties
 @@ -5,4 +5,4 @@ android.useAndroidX = true
@@ -1268,7 +1353,7 @@ index e665ceb7b..40e037c07 100644
  # Extensions are Java only. Prevents adding the Kotlin stdlib.
  kotlin.stdlib.default.dependency = false
 -version = 2.5.0
-+version = 2.5.3
++version = 2.5.4
 diff --git a/patches/build.gradle.kts b/patches/build.gradle.kts
 index ae3456ab0..56e0df15a 100644
 --- a/patches/build.gradle.kts
