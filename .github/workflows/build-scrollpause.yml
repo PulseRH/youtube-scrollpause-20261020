@@ -2,14 +2,12 @@ name: Build ScrollPause
 on:
   workflow_dispatch:
   push:
-    # Tag pushes ignore the path filter and also publish a release.
-    tags:
-      - 'v*-scrollpause.*'
     branches:
       - '**'
     paths:
       - scrollpause.patch
       - .github/workflows/build-scrollpause.yml
+      - patches-bundle.json
 permissions:
   contents: read
   packages: read
@@ -57,18 +55,22 @@ jobs:
           name: ScrollPause-patch-bundle
           path: upstream/patches/build/libs/
           if-no-files-found: error
-      - name: Publish release for release tags
-        if: github.ref_type == 'tag'
+      - name: Publish release when patches-bundle.json names a new version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ github.ref_name }}
         run: |
-          version="${TAG#v}"; version="${version%%-scrollpause.*}"
+          url=$(python3 -c "import json;print(json.load(open('patches-bundle.json'))['download_url'])")
+          tag=$(echo "$url" | sed -E 's#.*/releases/download/([^/]+)/.*#\1#')
+          asset=$(basename "$url")
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; nothing to publish."; exit 0
+          fi
+          version=$(python3 -c "import json;print(json.load(open('patches-bundle.json'))['version'])")
           target=$(grep -oP 'TARGET_VERSION = \\?"\K[0-9.]+' scrollpause.patch | head -1)
           mkdir release
-          cp "upstream/patches/build/libs/patches-${version}.mpp" "release/ScrollPause-${version}.mpp"
-          (cd release && sha256sum "ScrollPause-${version}.mpp" > "ScrollPause-${version}.sha256")
+          cp "upstream/patches/build/libs/patches-${version}.mpp" "release/${asset}"
+          (cd release && sha256sum "${asset}" > "ScrollPause-${version}.sha256")
           git archive --format=zip -o "release/ScrollPause-${version}-source.zip" HEAD
           cp LICENSE NOTICE release/
-          gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$tag" release/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "ScrollPause ${version} — YouTube ${target}" --notes-file RELEASE-NOTES.md --latest
